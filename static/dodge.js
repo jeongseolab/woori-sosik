@@ -42,7 +42,7 @@
 (function () {
   // 게임 버전 "앞.가운데.끝". 앞 = 새 챔피언 추가, 가운데 = 스킬 추가·버그 수정, 끝 = 아주 미묘한 변화.
   // 하나를 올리면 그 뒤 숫자는 0 으로. 서버는 앞 숫자가 같은 기록끼리만 순위를 매긴다(ranking.py 의 DODGE_VERSION 과 같게)
-  const VERSION = "22.1.1";
+  const VERSION = "22.2.0";
 
   const ARENA = { w: 1400, h: 900 };
   const CHAMP = { radius: 65, speed: 335 };
@@ -732,12 +732,16 @@
     // binds: 이동 방식마다 스킬·주문 여섯 칸의 키(사용자가 시작 창에서 바꾼다)
     const binds = {};
     for (const m of ["mouse", "wasd"]) binds[m] = okBinds(c.binds && c.binds[m], m) ? c.binds[m].slice() : DEFAULT_BINDS[m].slice();
+    // practice: 연습 종류(dodge 스킬샷 피하기 | kite 카이팅). kite: 카이팅의 챔피언(KITE_CHAMPS)·연습(dummy | chase)·공격 속도·난이도
+    const k = c.kite || {};
+    const kite = { champ: KITE_CHAMPS[k.champ] ? k.champ : null, drill: k.drill === "chase" ? "chase" : "dummy",
+                   as: KITE_AS.some(([v]) => v === k.as) ? k.as : 1, diff: KITE_DIFF[k.diff] ? k.diff : "normal" };
     return { move: c.move === "wasd" ? "wasd" : "mouse", mode: c.mode === "hard" ? "hard" : "normal", slots,
-             champ: MOBILITY[c.champ] ? c.champ : null, binds };
+             champ: MOBILITY[c.champ] ? c.champ : null, binds, practice: c.practice === "kite" ? "kite" : "dodge", kite };
   }
   function saveControls(c) { try { localStorage.setItem(CONTROL_KEY, JSON.stringify(c)); } catch {} }
   // 이번 판의 주문 두 개(앞 키 칸, 뒤 키 칸 순서)
-  function spellsOf(c) { return c.slots[c.mode]; }
+  function spellsOf(c) { return c.slots[c.practice === "kite" ? "normal" : c.mode]; }     // 카이팅은 노멀 모드의 주문
 
   // ── 키 설정 ──
   // 여섯 칸: 스킬 Q W E R, 주문 앞 칸, 주문 뒤 칸. 값은 키보드 e.code 또는 마우스 버튼 "Mouse0"~"Mouse4"
@@ -798,6 +802,55 @@
   const STEER = [16, Math.PI * 4];
   // 멈추기 직전 이만큼(초) 안에 바뀐 방향은 버린다. 대각선으로 가다 두 키를 조금 다르게 떼도 대각선을 보고 선다
   const STOP_GRACE = 0.08;
+
+  // ── 카이팅 연습 ──
+  // 내 원거리 딜러(평타 동작 attack1·attack2 는 tools/champ_models.py 의 KITE 로 굽는다) 와 쫓아오는 근접 챔피언(CHASERS, 죽는 동작 death 까지).
+  // 값은 롤 클라이언트 데이터(CharacterRecord): range 사거리(attackRange), as 1레벨 공격 속도(attackSpeed), ms 이동 속도(baseMoveSpeed),
+  // windup 선딜 비율(basicAttack 의 mAttackCastTime / mAttackTotalTime, 없으면 0.3 + mAttackDelayCastOffsetPercent),
+  // missile 평타 투사체 속도(…BasicAttack 의 missileSpeed). color 는 투사체 그림 색(그림만)
+  const KITE_CHAMPS = {
+    ashe: { range: 600, as: 0.658, ms: 325, windup: 0.219, missile: 2500, color: "#a5d8ff" },
+    caitlyn: { range: 650, as: 0.681, ms: 325, windup: 0.177, missile: 2500, color: "#f8f9fa" },
+    corki: { range: 550, as: 0.644, ms: 325, windup: 0.116, missile: 2000, color: "#ffc078" },
+    ezreal: { range: 550, as: 0.625, ms: 325, windup: 0.188, missile: 2000, color: "#ffe066" },
+    jinx: { range: 525, as: 0.625, ms: 325, windup: 0.177, missile: 2750, color: "#f783ac" },
+    kaisa: { range: 525, as: 0.644, ms: 335, windup: 0.161, missile: 2000, color: "#d0bfff" },
+    kogmaw: { range: 500, as: 0.665, ms: 330, windup: 0.166, missile: 1800, color: "#c0eb75" },
+    lucian: { range: 500, as: 0.638, ms: 335, windup: 0.15, missile: 2800, color: "#fff3bf" },
+    missfortune: { range: 550, as: 0.656, ms: 325, windup: 0.148, missile: 2000, color: "#ffd8a8" },
+    sivir: { range: 500, as: 0.625, ms: 335, windup: 0.12, missile: 1750, color: "#ffec99" },
+    tristana: { range: 550, as: 0.656, ms: 325, windup: 0.148, missile: 2250, color: "#ffa94d" },
+    twitch: { range: 550, as: 0.679, ms: 330, windup: 0.202, missile: 2500, color: "#b2f2bb" },
+    varus: { range: 575, as: 0.658, ms: 330, windup: 0.175, missile: 2000, color: "#e599f7" },
+    vayne: { range: 550, as: 0.658, ms: 330, windup: 0.175, missile: 2000, color: "#e5dbff" },
+    xayah: { range: 525, as: 0.658, ms: 330, windup: 0.177, missile: 2500, color: "#faa2c1" },
+  };
+  const CHASERS = {
+    garen: { range: 175, as: 0.625, ms: 340, windup: 0.18 },
+    darius: { range: 175, as: 0.625, ms: 340, windup: 0.2 },
+    olaf: { range: 125, as: 0.72, ms: 350, windup: 0.234 },
+    renekton: { range: 125, as: 0.665, ms: 345, windup: 0.177 },
+    warwick: { range: 125, as: 0.638, ms: 335, windup: 0.175 },
+  };
+  // 공격 속도 고르기("base" 는 챔피언마다 다른 1레벨 값)
+  const KITE_AS = [["base", "1레벨"], [1, "1.0"], [1.5, "1.5"], [2, "2.0"]];
+  // 추격 난이도: 쫓아오는 적의 이동 속도 배율(1 이면 롤 그대로라 나보다 조금 빠르다) 과 한 대 피해
+  const KITE_DIFF = { easy: { label: "쉬움", ms: 0.85, dmg: 80 }, normal: { label: "보통", ms: 0.93, dmg: 110 },
+                      hard: { label: "어려움", ms: 1, dmg: 150 } };
+  const KITE_HP = 1200;           // 추격에서 내 체력
+  const AA_DMG = 100;             // 내 평타 한 대
+  const DUMMY_TIME = 30;          // 허수아비 한 판(초)
+  const DUMMY_HITS = 5;           // 허수아비는 평타 다섯 대에 쓰러지고 다른 자리에 다시 선다
+  // 추격: 체력이 30% 밑이면 등을 돌려 도망치며 초당 4% 씩 차고, 60% 가 되면 다시 덤빈다
+  const FLEE_AT = 0.3, BACK_AT = 0.6, FLEE_REGEN = 0.04;
+  // 근접 평타는 선딜이 끝날 때 사거리 + 이만큼 안에 있으면 맞는다(추정. 그 밖으로 빠졌으면 빗나감)
+  const MELEE_LEEWAY = 100;
+  const KITE_SPREES = [[3, "학살 중입니다!", "spree1"], [5, "미쳐 날뛰고 있습니다!", "spree2"],
+                       [7, "도저히 막을 수 없습니다!", "spree3"], [10, "전설의 출현!", "spree4"]];
+  // 카이팅 최고 기록은 서버에 올리지 않고 브라우저에만 둔다: { "dummy:<공속>": {score, ms}, "chase:<난이도>:<공속>": … }
+  const KITE_BEST_KEY = "tiergg-kite-best";
+  function kiteBests() { try { return JSON.parse(localStorage.getItem(KITE_BEST_KEY) || "{}") || {}; } catch { return {}; } }
+  function saveKiteBests(b) { try { localStorage.setItem(KITE_BEST_KEY, JSON.stringify(b)); } catch {} }
   // a 에서 want 쪽으로 짧은 길로 dt 초 동안 돈 각도(how: TURN·STEER)
   function turnToward(a, want, dt, how) {
     const d = ((want - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
@@ -1388,6 +1441,11 @@
       else if (kind === "ambShield") { tone("triangle", 880, 1320, 0.18, 0.06); tone("sine", 440, 660, 0.25, 0.05); noise(0.15, 0.03, 5000, 2500); }
       else if (kind === "ambWhip") { noise(0.3, 0.07, 1800, 4200); tone("square", 300, 900, 0.12, 0.02, 0.05); }
       else if (kind === "ambR") { tone("sawtooth", 80, 140, 0.7, 0.05); noise(0.7, 0.04, 300, 1200); }
+      // 카이팅: 평타가 나감, 평타가 닿음, 근접 평타에 맞음, 처치
+      else if (kind === "aa") { tone("triangle", 880, 520, 0.07, 0.05); noise(0.06, 0.03, 4000, 2000); }
+      else if (kind === "aaHit") { noise(0.08, 0.05, 1600, 500); tone("sine", 220, 120, 0.08, 0.06); }
+      else if (kind === "melee") { noise(0.16, 0.09, 900, 200); tone("square", 140, 70, 0.12, 0.06); }
+      else if (kind === "kill") { tone("triangle", 660, 990, 0.1, 0.06); tone("triangle", 990, 1480, 0.18, 0.05, 0.08); }
       else if (kind === "cc") { tone("square", 220, 110, 0.14, 0.06); noise(0.18, 0.06, 1200, 300); }
     } catch {}
   }
@@ -1572,12 +1630,16 @@
     let amb, act;      // 암베사 스킬 상태, 내 3D 동작을 정해 두는 것(act: {anim, t0, hold, until})
     let parry, shieldUp, barrier, wall, blades, ccImmune, undying, lambs;     // 막기 스킬(kind: guard)
     let lastGuardFx = -1;
+    let kite = null;      // 카이팅 판의 상태(kiteReset). 스킬샷 피하기면 null
     // 남은 챔피언(21.0.0): 피해 감소·무적·경직·앞쪽 방어·먼 공격 무시·장판 이속, 갈고리·표식, 패시브
     let cuts, invuln, stasis, rootSelf, front, farGuard, zoneBoost, hook, hooked, anchors, pas, ammo;
     let bannerTimer = 0, overTimer = 0;
     let controls = loadControls();
     // 내 챔피언: 시작 창에서 고른 챔피언. 고른 적이 없으면 앱이 넘긴 챔피언이 고를 수 있으면(모든 챔피언) 그 챔피언, 아니면 이즈리얼
-    const myChamp = () => controls.champ || (MOBILITY[modelKey(opFace)] ? modelKey(opFace) : "ezreal");
+    // 카이팅은 원거리 딜러(KITE_CHAMPS) 중에서 따로 고른다
+    const myChamp = () => controls.practice === "kite"
+      ? controls.kite.champ || (KITE_CHAMPS[modelKey(opFace)] ? modelKey(opFace) : "ezreal")
+      : controls.champ || (MOBILITY[modelKey(opFace)] ? modelKey(opFace) : "ezreal");
     faceKey = champAlias(myChamp());
     // 내 챔피언과 적 챔피언의 모델을 처음 열 때 받는다(다음부터는 브라우저 저장소에서 읽는다).
     // 고를 수 있는 챔피언이 173명(약 82MB) 이라 나머지는 시작 창에서 고를 때 그 하나만 받는다(applyFace)
@@ -1591,6 +1653,7 @@
       gate(Promise.all(art.map(p => p.then(one)))),
       ensureModels([...withSummons([faceKey]), ...SKILLS.filter(s => !later.has(s)).map(s => s.champ)]),
       ensureEnemyFx(SKILLS.filter(s => !later.has(s))),
+      controls.practice === "kite" ? ensureModels(Object.keys(CHASERS)) : null,     // 카이팅으로 열면 쫓아오는 적 모델도
     ]);
     const laterDone = firstLoad.then(function next() {
       if (!later.size) return;
@@ -1639,7 +1702,7 @@
       t = 0; dodged = 0; acc = 0;
       debuted = new Set();
       nextCast = 0.8;          // 시작하고 잠깐은 숨 돌릴 틈
-      mode = controls.mode;
+      mode = controls.practice === "kite" ? "normal" : controls.mode;
       spells = spellsOf(controls);
       cds = { flash: 0, ghost: 0, cleanse: 0 };   // 소환사 주문 남은 쿨타임
       effects = [];            // 걸린 CC {type: stun | root | charm | air | slow, start, end, skill, ...}
@@ -1705,6 +1768,11 @@
       pops = [];               // 떠오르는 피해 숫자
       lastSpree = 0;
       lastMark = 0;
+      kite = controls.practice === "kite" ? kiteReset() : null;
+      // 오른쪽 위 두 칸: 스킬샷 피하기는 피한 수·맞은 수, 카이팅은 처치 수와 (허수아비) 쏜 평타·(추격) 맞은 수
+      const [sa, sb] = root.querySelectorAll(".lol-score span");
+      sa.title = kite ? "처치" : "피한 스킬";
+      sb.title = kite && kite.drill === "dummy" ? "쏜 평타" : "맞은 횟수";
     }
 
     // ── 유사 3D 시점 ──
@@ -2728,7 +2796,7 @@
     }
     // 지금 이동 속도. base: 이속·유체화까지, spd: 둔화까지(가장 센 둔화 하나, 줄어드는 둔화(to) 는 시간에 따라 pct → to, 110 아래로 안 내려간다)
     function moveSpeed() {
-      const base = CHAMP.speed * (ghostLeft > 0 ? 1 + spellById("ghost").bonus : 1) * (1 + (hastePct() < 0 ? hastePct() : Math.max(hastePct(), quickPct())));
+      const base = (kite ? kiteStats().ms : CHAMP.speed) * (ghostLeft > 0 ? 1 + spellById("ghost").bonus : 1) * (1 + (hastePct() < 0 ? hastePct() : Math.max(hastePct(), quickPct())));
       let slow = 0;
       for (const e of effects) {
         if (e.type !== "slow" || e.start > t || e.end <= t || slowFree > t) continue;
@@ -3538,6 +3606,434 @@
       }
     }
 
+    // ── 카이팅 ──
+    // 평타: 사거리 안의 적에게 선딜(windup) 동안 서서 공격 동작을 하고, 선딜이 끝나는 순간 투사체가 나간다.
+    // 선딜 중에 이동 명령을 내리면 평타가 취소되고 쿨타임은 돌지 않는다(롤과 같음). 선딜이 끝난 뒤에는 바로 움직일 수 있고,
+    // 다음 평타는 지난 평타를 시작한 때로부터 1 / 공격 속도 초 뒤. 그사이에 움직이는 것이 카이팅(무빙샷).
+    // 조작: 마우스 방식은 적 우클릭(공격)·A 뒤 왼클릭(어택땅)·S(멈춤), WASD 방식은 왼클릭이 어택땅. 휴대폰은 적을 누르면 공격
+    function kiteStats() { return KITE_CHAMPS[modelKey(faceKey)] || KITE_CHAMPS.ezreal; }
+    function kiteAs() { return controls.kite.as === "base" ? kiteStats().as : controls.kite.as; }
+    // 사거리는 롤처럼 몸 가장자리끼리 잰다(사거리 + 내 반지름 + 적 반지름)
+    const reachOf = f => kiteStats().range + myR + f.r;
+    const foeUp = f => f.state !== "dead";
+    const myHp = () => (kite ? Math.max(0, kite.hp) / KITE_HP : Math.max(0, lives) / LIVES);
+
+    function kiteReset() {
+      return {
+        drill: controls.kite.drill, as: kiteAs(), diff: KITE_DIFF[controls.kite.diff],
+        foes: [], shots: [],
+        order: null,        // 평타 명령 { kind: "attack", foe } | 어택땅 { kind: "amove", x, y }
+        atk: null,          // 선딜 중인 평타 { foe, t0, end, anim }
+        last: null,         // 마지막으로 나간 평타(동작을 이어 보여 준다)
+        next: 0,            // 다음 평타를 시작할 수 있는 시각
+        swing: 0, aMove: false, hp: KITE_HP, kills: 0, spawnAt: 0.5,
+        // 기록: 쏜 평타, 무빙샷(지난 평타 뒤 움직이고 쏜 것), 선딜 중에 움직여 취소된 평타, 맞은 수, 지난 평타 뒤 움직인 거리
+        fired: 0, moving: 0, cancels: 0, taken: 0, movedSince: 0,
+      };
+    }
+    // 경기장 안의 한 곳(가장자리에서 pad 안쪽). ok 를 만족하는 곳을 몇 번 찾아보고, 못 찾으면 마지막 것
+    function kiteSpot(pad, ok) {
+      let p;
+      for (let i = 0; i < 40; i++) {
+        p = { x: pad + Math.random() * (ARENA.w - pad * 2), y: pad + Math.random() * (ARENA.h - pad * 2) };
+        if (ok(p)) break;
+      }
+      return p;
+    }
+    function kiteSpawn() {
+      const k = kite, dummy = k.drill === "dummy";
+      const keys = Object.keys(CHASERS), key = keys[Math.floor(Math.random() * keys.length)], c = CHASERS[key];
+      const others = k.foes.filter(foeUp);
+      // 허수아비는 나에게서 350~750 떨어진 곳, 쫓는 적은 경기장 가장자리 쪽 먼 곳
+      const p = dummy
+        ? kiteSpot(140, q => { const d = dist(q, player); return d > 350 && d < 750 && others.every(o => dist(o, q) > 260); })
+        : kiteSpot(90, q => dist(q, player) > 650 && Math.min(q.x, q.y, ARENA.w - q.x, ARENA.h - q.y) < 160);
+      // 추격하는 적은 공격 속도가 빠를수록 단단하다(공속 1.0 에 평타 9대)
+      const hits = dummy ? DUMMY_HITS : Math.round(4 + 5 * k.as);
+      const face = Math.atan2(player.y - p.y, player.x - p.x);
+      k.foes.push({ key, x: p.x, y: p.y, r: bodyR(key), hp: hits * AA_DMG, max: hits * AA_DMG,
+                    state: dummy ? "dummy" : "chase", ms: c.ms * k.diff.ms, range: c.range, as: c.as, windup: c.windup,
+                    atk: null, last: null, next: 0, swing: 0, moving: false, face, view: face, hitAt: -9, diedAt: 0, blend: {} });
+    }
+    // 바닥 좌표 p 의 적(몸 반지름 + pad 안에서 가장 가까운 것)
+    function foeAt(p, pad = 45) {
+      let best = null, bd = Infinity;
+      for (const f of kite.foes) {
+        const d = dist(f, p);
+        if (foeUp(f) && d < f.r + pad && d < bd) { best = f; bd = d; }
+      }
+      return best;
+    }
+    // 선딜 중이던 평타를 버린다(이동 명령). 쿨타임은 돌지 않는다
+    function kiteCancel() {
+      if (kite && kite.atk) { kite.atk = null; kite.cancels += 1; }
+    }
+    function kiteAttack(f) {
+      if (kite.atk && kite.atk.foe !== f) kiteCancel();
+      kite.order = { kind: "attack", foe: f };
+      target = null;
+    }
+    // 어택땅: 찍은 곳 가까이(250 안) 적이 있으면 그 적, 없으면 그쪽으로 가다가 사거리에 들어온 가장 가까운 적
+    function kiteAttackMove(p) {
+      const f = foeAt(p, 250);
+      if (f) return kiteAttack(f);
+      kiteCancel();
+      kite.order = { kind: "amove", x: p.x, y: p.y };
+      fx.push({ kind: "ring", x: p.x, y: p.y, r: 40, color: "#ff6b6b", life: 0.35, max: 0.35 });
+    }
+    // 한 걸음에서 이동을 정하기 전에 부른다: 평타 명령을 따른다. true 면 이번 걸음은 선다(선딜 중, 사거리 안에서 쿨타임 기다림).
+    // 사거리 밖이면 target 을 적 쪽으로 정해 다가간다. moveKeys: WASD 를 누르고 있다
+    function kiteBefore(moveKeys) {
+      const k = kite;
+      // WASD 를 누르고 있으면 이동이 먼저다. 사거리 안의 적을 친 명령(왼클릭) 은 그 평타를 끝까지 쏜다
+      if (moveKeys && !k.atk) {
+        const f = k.order && k.order.foe;
+        if (!f || dist(f, player) > reachOf(f)) k.order = null;
+      }
+      // 이동기·CC·제자리 스킬 중에는 평타를 하지 않는다
+      if (dash || held() || parry > t || stasis > t || rootSelf > t) { kiteCancel(); return false; }
+      if (k.atk) {
+        if (!foeUp(k.atk.foe)) k.atk = null;           // 선딜 중에 먼저 쏜 평타가 쓰러뜨렸다
+        else if (t >= k.atk.end) kiteFire();
+        else return true;
+      }
+      let o = k.order;
+      if (o && o.kind === "amove") {
+        let f = null, bd = Infinity;
+        for (const g of k.foes) {
+          const d = dist(g, player);
+          if (foeUp(g) && d <= reachOf(g) && d < bd) { f = g; bd = d; }
+        }
+        if (!f) {
+          target = { x: o.x, y: o.y };
+          if (dist(player, o) < 8) k.order = null;
+          return false;
+        }
+        o = k.order = { kind: "attack", foe: f };
+      }
+      if (!o) return false;
+      const f = o.foe;
+      if (!foeUp(f)) { k.order = null; target = null; return false; }     // 쓰러뜨렸으면 그 자리에 선다(롤과 같음)
+      const d = dist(f, player) || 1;
+      if (d > reachOf(f)) { target = { x: f.x, y: f.y }; return false; }
+      target = null;
+      facing = { x: (f.x - player.x) / d, y: (f.y - player.y) / d };
+      prevFacing = null;
+      if (t >= k.next) {
+        k.atk = { foe: f, t0: t, end: t + kiteStats().windup / k.as, anim: k.swing++ % 2 ? "attack2" : "attack1" };
+      }
+      return true;
+    }
+    // 선딜이 끝났다: 투사체가 나가고, 다음 평타는 이 평타를 시작한 때로부터 1 / 공격 속도 뒤
+    function kiteFire() {
+      const k = kite, a = k.atk, s = kiteStats(), f = a.foe;
+      k.atk = null;
+      k.next = a.t0 + 1 / k.as;
+      k.last = a;
+      k.fired += 1;
+      if (k.fired > 1 && k.movedSince >= 25) k.moving += 1;
+      k.movedSince = 0;
+      // WASD 를 누르고 있으면 한 대만 쏘고 다시 걷는다
+      if (controls.move === "wasd" && keyDir()) k.order = null;
+      const d = dist(f, player) || 1;
+      k.shots.push({ x: player.x + (f.x - player.x) / d * 40, y: player.y + (f.y - player.y) / d * 40,
+                     dx: (f.x - player.x) / d, dy: (f.y - player.y) / d, foe: f, speed: s.missile, color: s.color });
+      sfx("aa");
+    }
+    function kiteDamage(f, n) {
+      const k = kite;
+      f.hp -= n;
+      f.hitAt = t;
+      pops.push({ x: f.x, y: f.y, text: String(n), color: "#f8f9fa", life: 0.8, max: 0.8 });
+      burst(f.x, f.y, 100, kiteStats().color, 6, 160);
+      sfx("aaHit");
+      if (f.hp <= 0) {
+        f.hp = 0;
+        f.state = "dead";
+        f.diedAt = t;
+        f.atk = null;
+        k.kills += 1;
+        if (k.order && k.order.foe === f) k.order = null;
+        sfx("kill");
+        if (k.drill === "dummy") k.spawnAt = t + 0.8;
+        else {
+          k.spawnAt = Math.max(k.spawnAt, t + 1.5);
+          announce("적을 처치했습니다!", "gold", 1400);
+        }
+        return;
+      }
+      if (f.state === "chase" && f.hp <= f.max * FLEE_AT) {
+        f.state = "flee";
+        f.atk = null;
+        pops.push({ x: f.x, y: f.y, text: "도망!", color: "#ffd43b", life: 1, max: 1 });
+      }
+    }
+    function kiteHurt(f) {
+      const k = kite;
+      k.hp -= k.diff.dmg;
+      k.taken += 1;
+      hurt = 0.4;
+      shake = Math.max(shake, 0.15);
+      ca = 0.6;
+      pops.push({ x: player.x, y: player.y, text: String(k.diff.dmg), life: 1, max: 1 });
+      sfx("melee");
+      if (k.hp <= 0) {
+        k.hp = 0;
+        dead = true;
+        lastHit = { name: champName(f.key) };
+      }
+    }
+    // 한 걸음 뒷부분: 날아가는 평타, 적(쫓기·때리기·도망), 새 적, 허수아비 시간
+    function kiteStep(dt) {
+      const k = kite;
+      // 평타 투사체는 적을 따라간다(롤 평타처럼 유도)
+      for (const s of k.shots) {
+        const f = s.foe, d = dist(s, f), v = s.speed * dt;
+        if (!foeUp(f)) { s.done = true; continue; }
+        if (d <= v + 10) { s.done = true; kiteDamage(f, AA_DMG); continue; }
+        s.dx = (f.x - s.x) / d; s.dy = (f.y - s.y) / d;
+        s.x += s.dx * v; s.y += s.dy * v;
+      }
+      k.shots = k.shots.filter(s => !s.done);
+      for (const f of k.foes) {
+        if (!foeUp(f) || f.state === "dummy") continue;
+        const dx = player.x - f.x, dy = player.y - f.y, d = Math.hypot(dx, dy) || 1;
+        if (f.state === "flee") {
+          f.hp = Math.min(f.max, f.hp + f.max * FLEE_REGEN * dt);
+          if (f.hp >= f.max * BACK_AT) f.state = "chase";
+          // 나에게서 멀어지는 쪽. 경기장 가장자리에 닿으면 벽을 따라 미끄러지고, 구석에 몰리면 옆으로 빠진다
+          let vx = -dx / d, vy = -dy / d;
+          const m = f.r + 4;
+          if ((f.x <= m && vx < 0) || (f.x >= ARENA.w - m && vx > 0)) vx = 0;
+          if ((f.y <= m && vy < 0) || (f.y >= ARENA.h - m && vy > 0)) vy = 0;
+          if (Math.hypot(vx, vy) < 0.35) {
+            vx = -dy / d; vy = dx / d;
+            const nx = f.x + vx * 50, ny = f.y + vy * 50;
+            if (nx < m || nx > ARENA.w - m || ny < m || ny > ARENA.h - m) { vx = -vx; vy = -vy; }
+          }
+          const n = Math.hypot(vx, vy) || 1;
+          f.x = Math.min(ARENA.w - f.r, Math.max(f.r, f.x + vx / n * f.ms * dt));
+          f.y = Math.min(ARENA.h - f.r, Math.max(f.r, f.y + vy / n * f.ms * dt));
+          f.face = Math.atan2(vy, vx);
+          f.moving = true;
+          continue;
+        }
+        f.face = Math.atan2(dy, dx);
+        if (f.atk) {
+          f.moving = false;
+          if (t >= f.atk.end) {
+            if (d <= f.range + f.r + myR + MELEE_LEEWAY && !(untarget > t)) kiteHurt(f);
+            else pops.push({ x: player.x, y: player.y, text: "빗나감", color: "#adb5bd", life: 0.8, max: 0.8 });
+            f.next = f.atk.t0 + 1 / f.as;
+            f.last = f.atk;
+            f.atk = null;
+            if (dead) return;
+          }
+          continue;
+        }
+        const reach = f.range + f.r + myR;
+        if (d <= reach) {
+          f.moving = false;
+          if (t >= f.next) f.atk = { t0: t, end: t + f.windup / f.as, anim: f.swing++ % 2 ? "attack2" : "attack1" };
+          continue;
+        }
+        const v = Math.min(f.ms * dt, d - reach + 1);
+        f.x += dx / d * v;
+        f.y += dy / d * v;
+        f.moving = true;
+      }
+      // 적끼리는 몸이 겹치지 않게 밀어낸다
+      const up = k.foes.filter(foeUp);
+      for (let i = 0; i < up.length; i++) {
+        for (let j = i + 1; j < up.length; j++) {
+          const a = up[i], b = up[j], dd = dist(a, b) || 0.01, need = a.r + b.r;
+          if (dd >= need) continue;
+          const push = (need - dd) / 2, ux = (b.x - a.x) / dd, uy = (b.y - a.y) / dd;
+          a.x -= ux * push; a.y -= uy * push;
+          b.x += ux * push; b.y += uy * push;
+        }
+      }
+      for (const f of k.foes) f.view = turnToward(f.view, f.face, dt, TURN);
+      // 쓰러진 적은 죽는 동작을 2.5초 보여 주고 치운다. 허수아비는 늘 셋, 추격은 처치 수에 따라 하나 → 둘 → 셋
+      k.foes = k.foes.filter(f => foeUp(f) || t - f.diedAt < 2.5);
+      const want = k.drill === "dummy" ? 3 : k.kills < 3 ? 1 : k.kills < 8 ? 2 : 3;
+      if (up.length < want && t >= k.spawnAt) {
+        kiteSpawn();
+        k.spawnAt = t + (k.drill === "dummy" ? 0.1 : 2.5);
+      }
+      if (k.drill === "dummy" && t >= DUMMY_TIME) dead = true;      // 시간이 다 됐다(죽은 게 아니라 끝. kiteEnd)
+    }
+    // 평타 동작을 공격 속도에 맞춰 빨리 돌린다(동작이 한 번 치는 시간보다 길면 그 시간에 맞춘다)
+    function atkSpeed(key, anim, as) {
+      const len = clipLenOf(key, anim);
+      return len ? Math.max(1, len * as) : 1;
+    }
+    // 평타 동작 이름(attack2 가 없는 챔피언은 attack1)
+    const atkAnim = (key, anim) => (clipLenOf(key, anim) ? anim : "attack1");
+    // 내 평타 동작: 선딜 중이면 그 평타, 쏜 뒤에는 서 있으면 동작을 끝까지(움직이면 바로 달리기. 롤의 평타 캔슬)
+    function kiteMyAnim(moving) {
+      const k = kite, a = k.atk || (!moving && k.last && t - k.last.t0 < 1 / k.as ? k.last : null);
+      if (!a) return null;
+      const key = modelKey(faceKey), anim = atkAnim(key, a.anim);
+      return { anim, time: (t - a.t0) * atkSpeed(key, anim, k.as), loop: false };
+    }
+    function kiteActors(out) {
+      for (const f of kite.foes) {
+        if (!model(f.key)) continue;
+        const gone = !foeUp(f), struck = t - f.hitAt;
+        const a = !gone && (f.atk || (!f.moving && f.last && t - f.last.t0 < 1 / f.as ? f.last : null));
+        const anim = gone ? "death" : a ? atkAnim(f.key, a.anim) : f.moving ? "run" : "idle";
+        const ac = { key: f.key, x: f.x, y: f.y, z: 0, angle: f.view, anim,
+                     time: gone ? t - f.diedAt : a ? (t - a.t0) * atkSpeed(f.key, anim, f.as) : animClock,
+                     loop: !gone && !a, alpha: gone ? Math.max(0, Math.min(1, (2.5 - (t - f.diedAt)) / 0.6)) : 1,
+                     tint: struck < 0.2 ? [1, 1, 1, (0.2 - struck) / 0.2 * 0.6] : f.state === "flee" ? [1, 0.85, 0.3, 0.18] : null };
+        if (ac.loop) Object.assign(ac, loco(f.blend, f.key, f.moving));
+        else f.blend.loco = null;
+        blendPose(ac, f.blend);
+        out.push(ac);
+      }
+    }
+    // 바닥 표시: 내 사거리 원(어택땅을 누르고 있으면 붉게), 치는 적·커서 아래 적의 발밑 원
+    function kiteDrawGround() {
+      const k = kite, u = U();
+      groundCircle(player.x, player.y, kiteStats().range + myR, 0, 72);
+      ctx.strokeStyle = k.aMove ? "rgba(255, 107, 107, .85)" : "rgba(240, 230, 210, .22)";
+      ctx.lineWidth = Math.max(1, (k.aMove ? 2.2 : 1.4) * u);
+      ctx.stroke();
+      const aim = k.atk ? k.atk.foe : k.order && k.order.foe, hov = cursor && state === "play" ? foeAt(cursor) : null;
+      for (const g of new Set([aim, hov])) {
+        if (!g || !foeUp(g)) continue;
+        groundCircle(g.x, g.y, g.r + 12, 0, 40);
+        ctx.strokeStyle = g === aim ? "rgba(255, 70, 70, .9)" : "rgba(255, 140, 140, .55)";
+        ctx.lineWidth = Math.max(1.5, 2.5 * u);
+        ctx.stroke();
+      }
+    }
+    function kiteDrawFoe(f) {
+      if (!foeUp(f)) return;
+      const md = model(f.key), name = f.state === "dummy" ? "허수아비" : champName(f.key);
+      const segs = Math.max(1, Math.round(f.max / AA_DMG));       // 칸 하나 = 평타 한 대
+      if (md) {
+        const top = upright(f.x, f.y, md.h + 25);
+        healthBar(top.x, top.y, f.hp / f.max, false, level, name, segs);
+        return;
+      }
+      // 3D 모델이 없으면(WebGL 없음) 초상화
+      const head = upright(f.x, f.y, PORTRAIT_Z), r = 44 * head.k, img = champImage(f.key);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(head.x, head.y, r, 0, Math.PI * 2); ctx.clip();
+      if (img.complete && img.naturalWidth) ctx.drawImage(img, head.x - r, head.y - r, r * 2, r * 2);
+      else { ctx.fillStyle = "#2b4270"; ctx.fillRect(head.x - r, head.y - r, r * 2, r * 2); }
+      ctx.restore();
+      ctx.strokeStyle = f.state === "flee" ? "#ffd43b" : "#ff4d4f";
+      ctx.lineWidth = Math.max(1.5, 4 * head.k);
+      ctx.beginPath(); ctx.arc(head.x, head.y, r, 0, Math.PI * 2); ctx.stroke();
+      healthBar(head.x, head.y - r - 10 * U(), f.hp / f.max, false, level, name, segs);
+    }
+    // 평타 투사체: 빛나는 구슬과 짧은 꼬리
+    function kiteDrawShot(s) {
+      const p = upright(s.x, s.y, 100), q = upright(s.x - s.dx * 70, s.y - s.dy * 70, 100), r = Math.max(3, 16 * p.k);
+      glow(s.color, 14);
+      ctx.strokeStyle = s.color;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = r;
+      ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = s.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.5, 0, Math.PI * 2); ctx.fill();
+      ctx.lineCap = "butt";
+      noGlow();
+    }
+    // 평타 타이머(연습용, 롤에는 없다): 내 체력바 아래 막대. 선딜 중에는 주황으로 차고, 쏜 뒤에는 금색으로 다음 평타까지 차서
+    // 다 차면 밝아진다(그때 적을 찍으면 바로 나간다)
+    function kiteTimer(x, y) {
+      const k = kite, u = U(), w = 80 * u, h = 4 * u, y0 = y + 9 * u;
+      const per = 1 / k.as, p = k.atk ? (t - k.atk.t0) / (k.atk.end - k.atk.t0) : k.last ? Math.min(1, (t - k.last.t0) / per) : 1;
+      ctx.fillStyle = "#010a13";
+      ctx.fillRect(x - w / 2 - u, y0 - u, w + 2 * u, h + 2 * u);
+      ctx.fillStyle = k.atk ? "#ff922b" : p >= 1 ? "#fff3bf" : "#c8aa6e";
+      ctx.fillRect(x - w / 2, y0, w * Math.max(0, Math.min(1, p)), h);
+    }
+    // 이 설정(연습·공격 속도·난이도) 의 최고 기록을 연습장 위 칸에
+    function kiteBestText() {
+      const b = kiteBests(), c = controls.kite;
+      const d = b["dummy:" + c.as], ch = b["chase:" + c.diff + ":" + c.as];
+      const as = KITE_AS.find(([v]) => v === c.as)[1];
+      setBest([`공격 속도 ${as}`, d ? `허수아비 최고 <b>무빙샷 ${d.score}</b>` : "",
+               ch ? `추격(${KITE_DIFF[c.diff].label}) 최고 <b>처치 ${ch.score}</b>` : ""].filter(Boolean).join(" · "));
+    }
+    // 판이 끝났다(허수아비는 시간이 다 됨, 추격은 처치당함). 기록은 브라우저에만
+    function kiteEnd() {
+      const k = kite, dummy = k.drill === "dummy";
+      state = "over";
+      keys.clear();
+      holding = false;
+      k.aMove = false;
+      canvas.classList.remove("kite-aim");
+      if (dummy) announce("연습 끝!", "gold", 1400);
+      else {
+        canvas.classList.add("dead");
+        announce("처치당했습니다", "death", 1600);
+        sfx("death");
+        setTimeout(() => sample("slain", 0.7), 350);
+      }
+      const span = dummy ? DUMMY_TIME : t;
+      const per = Math.max(1, Math.floor(span * k.as));         // 쉬지 않고 쳤으면 나갔을 평타 수
+      const eff = Math.min(100, Math.round(k.fired / per * 100));
+      const moveRate = k.fired > 1 ? Math.round(k.moving / (k.fired - 1) * 100) : 0;
+      const tag = dummy ? "dummy:" + controls.kite.as : "chase:" + controls.kite.diff + ":" + controls.kite.as;
+      const bests = kiteBests(), old = bests[tag], score = dummy ? k.moving : k.kills;
+      const better = !old || score > old.score || (!dummy && score === old.score && t * 1000 > old.ms);
+      if (better && (score > 0 || !dummy)) { bests[tag] = { score, ms: Math.round(t * 1000) }; saveKiteBests(bests); }
+      const best = bests[tag];
+      // 한 줄 조언: 가장 아쉬운 것 하나
+      const tip = k.fired < 3 ? (controls.move === "wasd" ? "적을 왼클릭해서 평타를 쳐 보세요" : "적을 우클릭하거나, A 를 누르고 왼클릭해서 평타를 쳐 보세요")
+        : k.cancels >= Math.max(3, k.fired * 0.25) ? "선딜이 끝나기 전에 움직여서 평타가 자주 취소됐어요. 투사체가 나가는 걸 보고 움직이세요"
+        : moveRate < 50 ? "평타 사이에 서 있던 때가 많았어요. 평타가 나가면 바로 바닥을 한 번 찍고 다시 적을 찍으세요"
+        : eff < 75 ? "다음 평타가 늦었어요. 평타 타이머(체력바 아래 막대) 가 다 차기 조금 전에 적을 다시 찍으세요"
+        : "좋아요! 공격 속도를 올려서 더 빠른 리듬으로 해 보세요";
+      clearTimeout(overTimer);
+      overTimer = setTimeout(() => showOver(`
+        <h2>${dummy ? "연습 끝" : "처치당했습니다"}</h2>
+        <p class="note">${dummy ? "허수아비" : "추격 · " + esc(k.diff.label)} · ${esc(champName(faceKey))} · 공격 속도 ${k.as.toFixed(2)}${!dummy && lastHit ? " · 마지막: " + esc(lastHit.name) : ""}</p>
+        <p class="dodge-score">${dummy ? "무빙샷 " + k.moving : "처치 " + k.kills}</p>
+        <ul class="kite-stats">
+          <li><span>평타</span><b>${k.fired}</b><small>쉬지 않고 치면 ${per}번 · 효율 ${eff}%</small></li>
+          <li><span>무빙샷</span><b>${moveRate}%</b><small>평타 사이에 움직인 비율</small></li>
+          <li><span>취소된 평타</span><b>${k.cancels}</b><small>선딜 중에 움직여서</small></li>
+          ${dummy ? `<li><span>쓰러뜨린 허수아비</span><b>${k.kills}</b></li>`
+            : `<li><span>버틴 시간</span><b>${fmt(t)}</b><small>맞은 평타 ${k.taken}번</small></li>`}
+        </ul>
+        <p class="kite-tip">${esc(tip)}</p>
+        <p class="note">${better && old ? "🎉 최고 기록! " : ""}${best ? `이 설정 최고 기록: ${dummy ? "무빙샷 " + best.score : "처치 " + best.score + " (" + fmt(best.ms / 1000) + ")"}` : ""}</p>
+        <div class="dodge-actions">
+          <button type="button" data-start>다시 하기 <small>Space</small></button>
+          <button type="button" data-setup>설정 바꾸기</button>
+        </div>`), dummy ? 800 : 1300);
+      kiteBestText();
+    }
+    // 카이팅의 클릭. true 면 여기서 끝(이동 명령이 아님)
+    function kiteClick(e) {
+      const k = kite, at = toArena(e), mouse = e.pointerType === "mouse";
+      cursor = at;
+      if (mouse && controls.move === "wasd") {
+        if (e.button !== 0) return false;
+        kiteAttackMove(at);       // WASD 방식: 왼클릭이 어택땅
+        return true;
+      }
+      if (mouse && e.button === 0 && k.aMove) { k.aMove = false; kiteAttackMove(at); return true; }
+      k.aMove = false;
+      const f = foeAt(at);
+      if (f) { kiteAttack(f); return true; }
+      // 바닥을 찍었다: 이동 명령. 선딜 중이었으면 평타가 취소된다
+      kiteCancel();
+      k.order = null;
+      return false;
+    }
+
     // ── 한 걸음(1/240초) ──
     function step(dt) {
       t += dt;
@@ -3708,6 +4204,8 @@
         player.vx = dx / d * v; player.vy = dy / d * v;
         return false;
       };
+      // 카이팅: 선딜 중·사거리 안에서 다음 평타를 기다리면 선다(사거리 밖이면 kiteBefore 가 target 을 적 쪽으로 정한다)
+      const kiteHold = kite ? kiteBefore(!!(mx || my)) : false;
       if (dash && t < dash.t0 && !dash.sk.steady && (stun || root || air || charm)) {
         // 시전 중에 CC 를 맞으면 끊긴다(쿨타임은 그대로 돈다)
         dash = null;
@@ -3767,6 +4265,8 @@
         // 피즈 E: 장대 위에서는 걷지 못한다(다시 눌러 한 번 더 뛰는 것만)
         player.vx = player.vy = 0;
         target = null;
+      } else if (kiteHold) {
+        player.vx = player.vy = 0;
       } else if (mx || my) {
         // 이동 방향은 키 방향으로 빠르게 휘어 돈다(서 있다가 누르면 바로 그쪽으로)
         target = null;
@@ -3820,6 +4320,7 @@
       const was = { x: player.x, y: player.y };
       player.x = Math.min(ARENA.w - myR, Math.max(myR, player.x + player.vx * dt));
       player.y = Math.min(ARENA.h - myR, Math.max(myR, player.y + player.vy * dt));
+      if (kite) kite.movedSince += dist(was, player);
       // 오로라 R: 영혼 세계 안에서 가장자리로 걸어 나가면 반대편 가장자리로 넘어간다
       if (rift && t < rift.until && !dash && dist(was, rift) <= rift.r && dist(player, rift) > rift.r) {
         const d = dist(player, rift);
@@ -3831,21 +4332,22 @@
       }
 
       // 레벨: 8초마다 하나씩(18까지). 롤처럼 레벨 업 효과
-      const lv = Math.min(18, 1 + Math.floor(t / 8));
+      const lv = kite ? Math.min(18, 1 + kite.kills) : Math.min(18, 1 + Math.floor(t / 8));     // 카이팅은 처치할 때마다
       if (lv > level) {
         level = lv;
         sfx("level");
         fx.push({ kind: "ring", x: player.x, y: player.y, r: myR + 30, color: "#f0e6d2", life: 0.6, max: 0.6 });
       }
       // 30초마다 생존 안내, 연속으로 피한 수에 따라 롤 안내 문구
-      if (Math.floor(t / 30) > lastMark) { lastMark = Math.floor(t / 30); announce(lastMark * 30 + "초 생존!", "gold"); }
-      for (const [n, text, voice] of SPREES) {
-        if (dodged >= n && lastSpree < n) { lastSpree = n; announce(text, "spree", 1800, voice); }
+      if (!kite && Math.floor(t / 30) > lastMark) { lastMark = Math.floor(t / 30); announce(lastMark * 30 + "초 생존!", "gold"); }
+      const spree = kite ? (kite.drill === "chase" ? kite.kills : 0) : dodged;     // 카이팅 추격은 처치 수
+      for (const [n, text, voice] of kite ? KITE_SPREES : SPREES) {
+        if (spree >= n && lastSpree < n) { lastSpree = n; announce(text, "spree", 1800, voice); }
       }
 
       // 시전
       nextCast -= dt;
-      if (nextCast <= 0) {
+      if (nextCast <= 0 && !kite) {
         cast();
         // 40초가 넘으면 가끔 두 명이 같이 쏜다
         if (t > 40 && Math.random() < Math.min(0.35, (t - 40) / 120)) cast();
@@ -3874,6 +4376,7 @@
         }
         if (c.ready) fxMove(c.ready, { x: c.x, y: c.y, h: 0, dir: { x: c.dx, y: c.dy } });
       }
+      if (kite) kiteStep(dt);
       stepEnemies(dt);
       stepHooks(dt);
       // 끝난 CC·사슬은 버린다(정화로 풀린 기절에 걸린 사슬도)
@@ -4328,6 +4831,7 @@
                    tint: hurt > 0 ? [1, 1, 1, hurt / 0.4 * 0.55] : (realm && t < realm.until) || (rift && t < rift.until && dist(player, rift) <= rift.r) ? [0.6, 0.5, 1, 0.35]
                      : parry > t ? [0.75, 0.9, 1, 0.45] : undying > t || ccImmune > t ? [1, 0.25, 0.2, 0.3]
                      : soul ? [0.65, 0.75, 1, 0.4] : ghostLeft > 0 ? [0.4, 0.85, 0.95, 0.22] : null };
+        if (kite && !acting && !casting) { const a = kiteMyAnim(moving); if (a) Object.assign(me, a); }
         if (me.loop && (me.anim === "run" || me.anim === "idle")) Object.assign(me, loco(myBlend, me.key, me.anim === "run"));
         else myBlend.loco = null;
         blendPose(me);
@@ -4377,6 +4881,7 @@
         blendPose(ac, blend);
         out.push(ac);
       }
+      if (kite) kiteActors(out);
       return out;
     }
 
@@ -5334,7 +5839,8 @@
       const md = model(faceKey);
       if (md) {
         const top = upright(player.x, player.y, md.h + 25 + lift());
-        healthBar(top.x, top.y, Math.max(0, lives) / LIVES, true, level, opts.name || "나", LIVES, ccLabel());
+        healthBar(top.x, top.y, myHp(), true, level, opts.name || "나", kite ? KITE_HP / 100 : LIVES, ccLabel());
+        if (kite) kiteTimer(top.x, top.y);
         return;
       }
       // 내 챔피언 초상화가 받침대 위에 선다. 적과 같은 모양, 테두리만 금색.
@@ -5368,7 +5874,8 @@
       ctx.beginPath(); ctx.arc(head.x, head.y, r, 0, Math.PI * 2); ctx.stroke();
       noGlow();
       ctx.globalAlpha = 1;
-      healthBar(head.x, head.y - r - 8 * U(), Math.max(0, lives) / LIVES, true, level, opts.name || "나", LIVES, ccLabel());
+      healthBar(head.x, head.y - r - 8 * U(), myHp(), true, level, opts.name || "나", kite ? KITE_HP / 100 : LIVES, ccLabel());
+      if (kite) kiteTimer(head.x, head.y - r - 8 * U());
     }
 
     function drawCaster(c) {
@@ -5794,7 +6301,7 @@
         mctx.fillStyle = m.skill.color;
         mctx.beginPath(); mctx.arc(m.x * k, m.y * k, Math.max(1.5, m.skill.radius * k), 0, Math.PI * 2); mctx.fill();
       }
-      for (const c of casters) {
+      for (const c of kite ? kite.foes.filter(foeUp) : casters) {
         mctx.fillStyle = "#e03131";
         mctx.strokeStyle = "#010a13";
         mctx.lineWidth = 1;
@@ -5837,7 +6344,7 @@
         mctx.fillStyle = m.skill.color;
         mctx.beginPath(); mctx.arc(mx(m.x), my(m.y), dot * 0.45, 0, Math.PI * 2); mctx.fill();
       }
-      for (const c of casters) {
+      for (const c of kite ? kite.foes.filter(foeUp) : casters) {
         mctx.fillStyle = "#e03131";
         mctx.strokeStyle = "#010a13";
         mctx.beginPath(); mctx.arc(mx(c.x), my(c.y), dot, 0, Math.PI * 2); mctx.fill(); mctx.stroke();
@@ -5876,10 +6383,13 @@
       if (player) {
         if (R) buildGround(R.ground);
         drawCageBars(false);
+        if (kite) kiteDrawGround();
         // 먼 것(y 가 작은 것) 부터 그려야 앞의 것이 뒤의 것을 가린다
         const actors = [
           ...casters.map(c => ({ y: c.y, draw: () => drawCaster(c) })),
           ...missiles.filter(m => !m.fx).map(m => ({ y: m.y, draw: () => drawMissile(m) })),
+          ...(kite ? kite.foes.map(f => ({ y: f.y, draw: () => kiteDrawFoe(f) })) : []),
+          ...(kite ? kite.shots.map(s => ({ y: s.y, draw: () => kiteDrawShot(s) })) : []),
           { y: player.y, draw: () => { drawShadow(player.x, player.y, 45); drawPlayer(); } },
         ].sort((a, b) => a.y - b.y);
         actors.forEach(a => a.draw());
@@ -5890,7 +6400,7 @@
       }
       ctx.restore();
       ctx = mainCtx;
-      const low = player && lives === 1 && state === "play" ? 0.18 + 0.1 * Math.sin(performance.now() / 250) : 0;
+      const low = player && (kite ? kite.drill === "chase" && kite.hp <= KITE_HP * 0.3 : lives === 1) && state === "play" ? 0.18 + 0.1 * Math.sin(performance.now() / 250) : 0;
       if (gl) {
         fxgl.frame({ bg: bgCv, fg: fgCv, waves: player ? screenWaves() : [], shake: { x: sx, y: sy },
                      ca: ca, dead: deadFx, hurt: hurt / 0.4, low,
@@ -5924,13 +6434,14 @@
     }
 
     function hudUpdate() {
-      const sec = Math.floor(t);
+      // 허수아비는 남은 시간
+      const sec = kite && kite.drill === "dummy" ? Math.max(0, Math.ceil(DUMMY_TIME - t)) : Math.floor(t);
       hud("clock").textContent = String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
-      hud("dodged").textContent = dodged;
-      hud("hitcount").textContent = hits.length;
-      const hp = Math.max(0, lives) * HP_MAX / LIVES;
-      hud("hpfill").style.width = (hp / HP_MAX * 100) + "%";
-      hud("hptext").textContent = Math.round(hp) + " / " + HP_MAX;
+      hud("dodged").textContent = kite ? kite.kills : dodged;
+      hud("hitcount").textContent = kite ? (kite.drill === "dummy" ? kite.fired : kite.taken) : hits.length;
+      const full = kite ? KITE_HP : HP_MAX, hp = kite ? Math.max(0, kite.hp) : Math.max(0, lives) * HP_MAX / LIVES;
+      hud("hpfill").style.width = (hp / full * 100) + "%";
+      hud("hptext").textContent = Math.round(hp) + " / " + full;
       hud("level").textContent = level;
       const blocked = state === "play" && held();
       root.querySelectorAll("[data-slot]").forEach(b => {
@@ -6126,13 +6637,14 @@
       ensureAudio();
       announce("소환사의 협곡에 오신 것을 환영합니다", "welcome", 2200, "welcome");
       canvas.focus({ preventScroll: true });
-      if (opts.onStart) opts.onStart();
+      if (opts.onStart && !kite) opts.onStart();      // 카이팅은 기록을 서버에 올리지 않는다
       last = performance.now();
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(loop);
     }
 
     function end() {
+      if (kite) return kiteEnd();
       state = "over";
       keys.clear();
       holding = false;
@@ -6195,6 +6707,7 @@
       // 옆 버튼은 막지 않는다(막으면 mouseup 이 오지 않아 noMouseDefault 가 뒤로 가기를 못 막는다)
       if (e.button < 3) e.preventDefault();
       if (e.pointerType === "mouse" && mouseSlot(e)) return;
+      if (kite && kiteClick(e)) return;
       // WASD 방식이면 마우스 클릭으로는 움직이지 않는다(커서는 점멸 방향으로만). 터치는 늘 움직인다
       if (controls.move === "wasd" && e.pointerType === "mouse") {
         cursor = toArena(e);
@@ -6216,6 +6729,8 @@
       if (state === "play" && e.pointerType === "mouse" && e.button > 0 && (e.buttons & BUTTON_BIT[e.button])) mouseSlot(e);
       cursor = toArena(e);                  // 점멸은 커서 쪽으로
       if (holding && state === "play") target = cursor;
+      // 카이팅: 적 위나 어택땅을 누른 동안은 붉은 공격 커서
+      if (kite) canvas.classList.toggle("kite-aim", state === "play" && !!(kite.aMove || foeAt(cursor)));
     }
     function onPointerUp() { holding = false; }
     // 지금 누르고 있는 WASD·방향키의 방향(단위 벡터, 없으면 null)
@@ -6235,10 +6750,21 @@
       if (si >= 0 && state === "play") {
         e.preventDefault();
         if (!e.repeat) pressSlot(si);
+      } else if (kite && state === "play" && controls.move === "mouse" && ["KeyA", "KeyS", "Escape"].includes(e.code)) {
+        // 카이팅: A 를 누르면 다음 왼클릭이 어택땅, S 는 멈춤(평타·이동 명령을 버린다), Esc 는 어택땅 취소
+        if (e.code !== "Escape") e.preventDefault();
+        if (e.code === "KeyA") kite.aMove = true;
+        else {
+          kite.aMove = false;
+          if (e.code === "KeyS") { kiteCancel(); kite.order = null; target = null; }
+        }
+        canvas.classList.toggle("kite-aim", kite.aMove);
       } else if (controls.move === "wasd" && MOVE_KEYS.includes(e.code)) {
         e.preventDefault();
         if (state === "play") {
           keys.add(e.code);
+          // 카이팅: 이동 키를 새로 누르면 선딜 중인 평타가 취소된다
+          if (kite && !e.repeat) { kiteCancel(); kite.order = null; }
           // 암베사: 스킬 뒤 새로 누른 방향키 쪽으로 돌진(용견의 걸음)
           const d = !e.repeat && keyDir();
           if (d) ambMove({ x: player.x + d.x * 400, y: player.y + d.y * 400 });
@@ -6302,12 +6828,16 @@
       const keys2 = keyPair(controls);
       const [s1, s2] = spellsOf(controls).map(spellById);
       const k = spellKeys(controls);
-      const hard = controls.mode === "hard";
+      const kiteOn = controls.practice === "kite", kc = controls.kite, ks = kiteOn ? kiteStats() : null;
+      const hard = !kiteOn && controls.mode === "hard";
       const on = v => (v ? "true" : "false");
+      if (kiteOn) kiteBestText();
       showOver(`
-      <h2>스킬샷 피하기</h2>
-      <p>사방에서 날아오는 스킬을 피해 오래 버티세요. ${LIVES}번 맞으면 처치당해요.
-        ${hard ? "하드 모드는 무적이 없고, 스킬의 CC 를 그대로 당해요." : `맞은 뒤 ${SAFE_AFTER_HIT}초는 무적이에요.`}</p>
+      <h2>${kiteOn ? "카이팅" : "스킬샷 피하기"}</h2>
+      ${kiteOn ? `<p>평타를 치고, 다음 평타가 준비되는 사이에 움직이세요. ${kc.drill === "dummy"
+          ? `허수아비는 ${DUMMY_TIME}초 동안 무빙샷(지난 평타 뒤 움직이고 친 평타) 을 세요.`
+          : `근접 챔피언이 쫓아와요. 체력이 ${FLEE_AT * 100}% 밑이면 등을 돌려 도망치며 회복하니 따라가서 마무리하세요.`}</p>` : `<p>사방에서 날아오는 스킬을 피해 오래 버티세요. ${LIVES}번 맞으면 처치당해요.
+        ${hard ? "하드 모드는 무적이 없고, 스킬의 CC 를 그대로 당해요." : `맞은 뒤 ${SAFE_AFTER_HIT}초는 무적이에요.`}</p>`}
       <div class="dodge-setup">
         <div><span>챔피언</span>
           <div class="spell-pick">
@@ -6317,11 +6847,25 @@
             </button>
             <small>눌러서 바꿔요</small>
           </div></div>
+        ${kiteOn ? `
+        <div><span>연습</span>
+          <div class="seg dodge-seg" role="group" aria-label="연습">
+            <button type="button" data-kdrill="dummy" aria-selected="${on(kc.drill === "dummy")}">허수아비</button>
+            <button type="button" data-kdrill="chase" aria-selected="${on(kc.drill === "chase")}">추격</button>
+          </div></div>
+        <div><span>공격 속도</span>
+          <div class="seg dodge-seg" role="group" aria-label="공격 속도">
+            ${KITE_AS.map(([v, label]) => `<button type="button" data-kas="${v}" aria-selected="${on(kc.as === v)}">${v === "base" ? label + " (" + ks.as.toFixed(2) + ")" : label}</button>`).join("")}
+          </div></div>
+        ${kc.drill === "chase" ? `<div><span>난이도</span>
+          <div class="seg dodge-seg" role="group" aria-label="난이도">
+            ${Object.entries(KITE_DIFF).map(([id, d]) => `<button type="button" data-kdiff="${id}" aria-selected="${on(kc.diff === id)}">${d.label}</button>`).join("")}
+          </div></div>` : ""}` : `
         <div><span>모드</span>
           <div class="seg dodge-seg" role="group" aria-label="모드">
             <button type="button" data-mode="normal" aria-selected="${on(!hard)}">노멀</button>
             <button type="button" data-mode="hard" aria-selected="${on(hard)}">하드 (CC)</button>
-          </div></div>
+          </div></div>`}
         <div><span>이동 방식</span>
           <div class="seg dodge-seg" role="group" aria-label="이동 방식">
             <button type="button" data-move="mouse" aria-selected="${on(controls.move === "mouse")}">마우스 클릭</button>
@@ -6346,6 +6890,20 @@
           </div>
           <small class="key-help" data-bind-help>칸을 누른 뒤 쓸 키나 마우스 버튼(휠·옆 버튼도)을 눌러요. 이동 방식마다 따로 기억해요</small></div>
       </div>
+      ${kiteOn ? `<ul class="dodge-keys">
+        ${controls.move === "mouse"
+          ? `<li><b>우클릭</b> 적을 찍으면 공격, 바닥을 찍으면 이동. 선딜(공격 동작 앞부분) 중에 바닥을 찍으면 평타가 취소돼요</li>
+             <li><b>A + 왼클릭</b> 어택땅: 커서 가까운 적을 치고, 없으면 그쪽으로 가다가 사거리에 들어온 적을 쳐요</li>
+             <li><b>S</b> 멈춤(평타·이동 명령을 버려요)</li>`
+          : `<li><b>WASD</b> 이동. 이동 키를 새로 누르면 선딜 중인 평타가 취소돼요</li>
+             <li><b>왼클릭</b> 커서 쪽 적을 공격(어택땅)</li>`}
+        <li><b>평타 타이머</b> 내 체력바 아래 막대(연습용). 주황은 선딜, 금색이 다 차서 밝아지면 다음 평타가 바로 나가요</li>
+        <li><b>${esc(champName(faceKey))}</b> 사거리 ${ks.range} · 공격 속도 ${kiteAs().toFixed(2)} · 선딜 ${Math.round(ks.windup / kiteAs() * 1000)}ms · 이동 속도 ${ks.ms}</li>
+        ${mySkills().length ? `<li><b>${mySkills().map(sk => skillLabels(controls)[sk.slot]).join(" · ")}</b> 이동기도 그대로 써요</li>` : ""}
+        <li><b>${k[s1.id]} · ${k[s2.id]}</b> ${s1.name} · ${s2.name}</li>
+        <li><b>휴대폰</b> 적을 누르면 공격, 바닥을 누르면 이동</li>
+      </ul>
+      <p class="note">사거리·공격 속도·선딜·이동 속도는 롤 클라이언트 데이터예요. 공격 속도를 고르면 1레벨 값 대신 그 값으로 쳐요.</p>` : `
       <ul class="dodge-keys">
         <li><b>투사체</b> 바닥 그림자가 실제 판정이에요. 옆으로 갈라지는 것도 있어요</li>
         <li><b>장판</b> 바닥 원이 다 차면 터져요</li>
@@ -6369,8 +6927,8 @@
           (점멸은 커서 쪽 400, 유체화는 3초 동안 이동 속도 +40%)</li>
         <li><b>휴대폰</b> 화면을 누른 곳으로 이동, 주문·스킬은 아래 칸을 눌러요</li>
       </ul>
-      <p class="note">이동 속도 ${CHAMP.speed}. 스킬 수치·CC·그림은 롤 클라이언트, 소리는 롤 위키 것이에요.</p>
-      <div class="dodge-actions"><button type="button" data-start>시작 <small>Space</small></button>${opts.links || ""}</div>`);
+      <p class="note">이동 속도 ${CHAMP.speed}. 스킬 수치·CC·그림은 롤 클라이언트, 소리는 롤 위키 것이에요.</p>`}
+      <div class="dodge-actions"><button type="button" data-start>시작 <small>Space</small></button>${kiteOn ? "" : opts.links || ""}</div>`);
       const redo = () => {
         saveControls(controls);
         keys.clear();
@@ -6385,6 +6943,9 @@
       over.querySelectorAll("[data-bind]").forEach(btn => btn.onclick = e => { e.stopPropagation(); bindCapture(btn, redo); });
       over.querySelector("[data-bind-reset]").onclick = () => { controls.binds[controls.move] = DEFAULT_BINDS[controls.move].slice(); redo(); };
       over.querySelectorAll("[data-mode]").forEach(pick(btn => { controls.mode = btn.dataset.mode; }));
+      over.querySelectorAll("[data-kdrill]").forEach(pick(btn => { controls.kite.drill = btn.dataset.kdrill; }));
+      over.querySelectorAll("[data-kas]").forEach(pick(btn => { const v = btn.dataset.kas; controls.kite.as = v === "base" ? v : +v; }));
+      over.querySelectorAll("[data-kdiff]").forEach(pick(btn => { controls.kite.diff = btn.dataset.kdiff; }));
       over.querySelectorAll("[data-move]").forEach(pick(btn => { controls.move = btn.dataset.move; }));
       over.querySelectorAll("[data-slot-pick]").forEach(btn => btn.onclick = e => { e.stopPropagation(); spellPopup(btn, pick); });
       over.querySelector("[data-champ-pick]").onclick = e => { e.stopPropagation(); champPopup(e.currentTarget, pick); };
@@ -6457,7 +7018,8 @@
     function champPopup(btn, pick) {
       const card = over.querySelector(".dodge-card");
       card.querySelectorAll(".spell-pop").forEach(x => x.remove());
-      const list = Object.keys(MOBILITY).sort((a, b) => champName(a).localeCompare(champName(b), "ko"));
+      const kiteOn = controls.practice === "kite";      // 카이팅은 원거리 딜러만
+      const list = Object.keys(kiteOn ? KITE_CHAMPS : MOBILITY).sort((a, b) => champName(a).localeCompare(champName(b), "ko"));
       const pop = document.createElement("div");
       pop.className = "spell-pop champ-pop";
       pop.setAttribute("role", "dialog");
@@ -6471,7 +7033,9 @@
         <div class="spell-pop-info"></div>`;
       const info = pop.querySelector(".spell-pop-info");
       const show = k => {
+        const st = kiteOn && KITE_CHAMPS[k];
         info.innerHTML = `<b>${esc(champName(k))}</b>
+          ${st ? `<p>사거리 ${st.range} · 1레벨 공격 속도 ${st.as} · 선딜 ${Math.round(st.windup * 100)}% · 이동 속도 ${st.ms}</p>` : ""}
           ${skillsOf(k).map(sk => `<p>${skillLabels(controls)[sk.slot]} · ${skillText(sk)}. 쿨타임 ${skillCd(sk)}초</p>`).join("")
             || "<p>연습장에서 쓸 스킬이 없어요(소환사 주문만)</p>"}
           ${PASSIVES[k] ? `<p>${esc(PASSIVES[k].desc)}</p>` : ""}`;
@@ -6496,7 +7060,8 @@
         b.title = champName(k);
         b.onmouseenter = b.onfocus = () => show(k);
         pick(() => {
-          controls.champ = k;
+          if (kiteOn) controls.kite.champ = k;
+          else controls.champ = k;
           close();
           applyFace();
         })(b);
@@ -6509,7 +7074,7 @@
     function spellPopup(btn, pick) {
       const card = over.querySelector(".dodge-card");
       card.querySelectorAll(".spell-pop").forEach(x => x.remove());
-      const i = +btn.dataset.slotPick, slots = controls.slots[controls.mode];
+      const i = +btn.dataset.slotPick, slots = spellsOf(controls);
       const pop = document.createElement("div");
       pop.className = "spell-pop";
       pop.setAttribute("role", "dialog");
@@ -6571,8 +7136,31 @@
     // 내 챔피언을 나중에 바꾼다(티어표를 늦게 받았을 때)
     // 시작 창에서 직접 고른 챔피언이 있으면 그쪽이 먼저다(목록에 없는 챔피언이면 이즈리얼)
     function setChamp(key, name) {
-      if (key) { opFace = key; if (!controls.champ) applyFace(); }
+      if (key) { opFace = key; if (!(controls.practice === "kite" ? controls.kite.champ : controls.champ)) applyFace(); }
       if (name) opts.name = name;
+    }
+
+    // 연습 종류를 바꾼다(앱 맨 위 두 칸 "스킬샷 피하기 · 카이팅"). 하던 판은 버리고(기록하지 않음) 그 연습의 시작 창으로
+    function setPractice(p) {
+      p = p === "kite" ? "kite" : "dodge";
+      if (p === controls.practice) return;
+      if (endCapture) endCapture();
+      controls.practice = p;
+      saveControls(controls);
+      keys.clear();
+      holding = false;
+      state = "ready";
+      clearTimeout(overTimer);
+      canvas.classList.remove("dead", "kite-aim");
+      applyFace();
+      if (p === "kite") ensureModels(Object.keys(CHASERS), true);
+      else setBest("");          // 스킬샷 피하기 기록은 앱이 다시 채운다
+      reset();
+      paintSpells();
+      paintSkills();
+      hudUpdate();
+      if (canvas.width && canvas.height) draw(0);      // 화면에서 떨어져 있으면(크기 0) 그리지 않는다
+      showIntro();
     }
 
     // 다른 화면으로 갈 때 멈춰 둔다(로딩한 모델·텍스처·WebGL 을 그대로 두고 돌아오면 resume 으로 바로 이어 쓴다).
@@ -6643,7 +7231,7 @@
       if (fxgl) { fxgl.destroy(); fxgl = null; }
     }
 
-    return { destroy, suspend, resume, setOpts, setBest, setChamp, mode: () => controls.mode };
+    return { destroy, suspend, resume, setOpts, setBest, setChamp, setPractice, mode: () => controls.mode, practice: () => controls.practice };
   }
 
   // 연습장을 열기 전에 첫 로딩 화면이 기다리는 파일(약 6.5MB) 을 뒤에서 받아 둔다. Tier.gg 앱이 켜지면 부른다(app.js warmUp).

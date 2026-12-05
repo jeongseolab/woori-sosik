@@ -733,6 +733,9 @@ table.dodge-table { min-width: 0; }
 .dodge { max-width: 1000px; margin: 0 auto; }
 .dodge-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .dodge-head h1 { margin: 0; }
+/* 연습 고르기(스킬샷 피하기 · 카이팅): 제목 자리의 두 칸 */
+.seg.dodge-practice { margin: 0; }
+.dodge-practice button { padding: 8px 18px; font-size: 16px; }
 .dodge-hud { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-bottom: 8px; font-size: 14px; color: var(--muted); }
 .dodge-hud b { color: var(--text); font-variant-numeric: tabular-nums; }
 .dodge-hud .dodge-sound { padding: 4px 10px; font-size: 13px; }
@@ -833,6 +836,16 @@ table.dodge-table { min-width: 0; }
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2 L3 22 L8.5 17 L12.5 26 L16 24.5 L12 15.6 L19.5 15.6 Z' fill='%23c8aa6e' stroke='%23010a13' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M5.5 6.5 L5.5 17 L8.5 14.5' fill='none' stroke='%23f0e6d2' stroke-width='1.2'/%3E%3C/svg%3E") 3 2, crosshair;
   transition: filter .6s;
 }
+/* 카이팅: 적 위나 어택땅을 누른 동안은 붉은 공격 커서 */
+.lol-view > canvas.kite-aim:first-child {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2 L3 22 L8.5 17 L12.5 26 L16 24.5 L12 15.6 L19.5 15.6 Z' fill='%23e84057' stroke='%23010a13' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M5.5 6.5 L5.5 17 L8.5 14.5' fill='none' stroke='%23ffc9c9' stroke-width='1.2'/%3E%3C/svg%3E") 3 2, crosshair;
+}
+/* 카이팅 결과 창: 네 칸 기록과 한 줄 조언 */
+.kite-stats { list-style: none; padding: 0; margin: 10px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; text-align: left; }
+.kite-stats li { display: grid; gap: 2px; padding: 8px 10px; background: #010a13; border: 1px solid #3c3c41; border-radius: 2px; }
+.kite-stats span, .kite-stats small { color: #a09b8c; font-size: 12px; }
+.kite-stats b { color: #f0e6d2; font-size: 20px; font-variant-numeric: tabular-nums; }
+.kite-tip { margin: 6px 0; color: #c8aa6e; font-size: 14px; }
 /* 처치당하면 롤처럼 회색 화면 */
 .lol-view > canvas.dead { filter: grayscale(1) brightness(.65); }
 /* 오로라 W "다른 차원": 세상이 바래고 보랏빛으로 물들며, 가장자리가 영혼 빛으로 어른거린다 */

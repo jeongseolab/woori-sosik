@@ -28,6 +28,7 @@
   python tools/champ_models.py --mobility           # 내 챔피언으로 고르는 챔피언(MOBILITY, PASSIVE, GUARD, SHIELD, MORE)
   python tools/champ_models.py ahri jinx            # 고른 챔피언만(내 챔피언으로 쓰려면)
   python tools/champ_models.py --all                # 모든 챔피언
+  python tools/champ_models.py --kite --anims       # 카이팅 연습 챔피언(KITE·CHASERS) 의 동작만 다시(평타·죽기)
   python tools/champ_models.py --game "D:/Riot Games/League of Legends"
 """
 import argparse
@@ -772,6 +773,15 @@ def transition(graph, clips, src, dst):
     return None
 
 
+# 카이팅 연습(static/dodge.js 의 KITE·CHASERS) 의 평타 동작. 내 원거리 딜러는 평타 두 가지를 번갈아,
+# 쫓아오는 근접 챔피언은 평타와 죽는 동작까지. 카이사 Attack1 은 방향별 고르기라 앞(_0) 을 먼저
+KITE = {"ezreal", "caitlyn", "jinx", "vayne", "ashe", "kaisa", "lucian", "tristana", "missfortune", "sivir", "twitch",
+        "xayah", "varus", "kogmaw", "corki"}
+CHASERS = {"garen", "darius", "olaf", "renekton", "warwick"}
+KITE_CLIPS = {"attack1": ["Attack1_0", "Attack1"], "attack2": ["Attack2_0", "Attack2"]}
+CHASER_CLIPS = {**KITE_CLIPS, "death": ["Death"]}
+
+
 # 다른 챔피언 WAD 에 든 캐릭터(아지르 병사 → Azir.wad.client)
 SUB_WAD = {"azirsoldier": "azir"}
 # 따로 굽는 소환물(내 챔피언 스킬이 세우는 것): 굽는 동작 이름 → 롤 클립
@@ -809,7 +819,8 @@ def bake_anims(w, key, sk, skl, spells):
     for n in spells:
         want["spell%d" % n] = pick_clip(clips, SPELL_CLIPS.get((key, n), []) + ["Spell%d" % n, "Spell%d_0" % n, "Spell%d_Base" % n], "spell%d" % n,
                                         avoid=("to", "run", "idle", "exit", "out"))
-    for name, names in {**EXTRA_CLIPS.get(key, {}), **EXTRA_CLIPS_SUMMON.get(key, {})}.items():
+    kite = CHASER_CLIPS if key in CHASERS else KITE_CLIPS if key in KITE else {}
+    for name, names in {**EXTRA_CLIPS.get(key, {}), **EXTRA_CLIPS_SUMMON.get(key, {}), **kite}.items():
         want[name] = pick_clip(clips, names, name)
     for name, path in want.items():
         # 로컬 bin 은 파일 경로 대신 해시("{...}") 를 준다
@@ -984,6 +995,7 @@ def main():
     ap.add_argument("champions", nargs="*", help="챔피언 영문 이름(소문자). 비우면 연습장 챔피언")
     ap.add_argument("--all", action="store_true", help="모든 챔피언")
     ap.add_argument("--mobility", action="store_true", help="내 챔피언으로 고르는 챔피언(MOBILITY, PASSIVE, GUARD, SHIELD, MORE)")
+    ap.add_argument("--kite", action="store_true", help="카이팅 연습 챔피언(KITE, CHASERS)")
     ap.add_argument("--game", default=r"C:\Riot Games\League of Legends", help="롤 설치 폴더")
     ap.add_argument("--anims", action="store_true", help="동작만 다시 굽는다(정점·텍스처·체력바 높이는 그대로)")
     a = ap.parse_args()
@@ -993,6 +1005,8 @@ def main():
         # 이벤트용 항목(jade_ahri 처럼 밑줄이 든 것) 은 챔피언이 아니라서 뺀다
         keys = sorted(str(c["alias"]).lower() for c in get_json(
             "plugins/rcp-be-lol-game-data/global/default/v1/champion-summary.json") if 0 < c["id"] < 10000 and "_" not in str(c["alias"]))
+    elif a.kite:
+        keys = sorted(KITE | CHASERS)
     elif a.mobility:
         keys = sorted(set(MOBILITY) | set(PASSIVE) | set(GUARD) | set(SHIELD) | set(MORE) | set(NEW21))
     else:

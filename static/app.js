@@ -1445,8 +1445,11 @@ function renderDodge(roomArg) {
   view.innerHTML = `
     <section class="dodge">
       <div class="dodge-head">
-        <h1>스킬샷 피하기</h1>
-        <a class="btn ghost" href="${boardHref}">무빙 순위</a>
+        <div class="seg dodge-practice" role="group" aria-label="연습 종류">
+          <button type="button" data-practice="dodge" aria-selected="true">스킬샷 피하기</button>
+          <button type="button" data-practice="kite" aria-selected="false">카이팅</button>
+        </div>
+        <a class="btn ghost" href="${boardHref}" data-board-link>무빙 순위</a>
       </div>
       <div id="dodge-root"></div>
       ${roomId ? `<div id="dodge-mini" class="dodge-mini"></div>` : ""}
@@ -1455,7 +1458,7 @@ function renderDodge(roomArg) {
   const fmt = ms => ms == null ? "-" : DodgeGame.fmt(ms / 1000);
   // 노멀·하드 최고 기록. 이번 주 기록은 지금 고른 모드 것만
   const showBest = r => {
-    if (!dodgeGame) return;
+    if (!dodgeGame || dodgeGame.practice() === "kite") return;      // 카이팅 기록은 dodge.js 가 브라우저에 둔 것을 직접 보여 준다
     const hard = r.hard || {}, now = dodgeGame.mode() === "hard" ? hard : r;
     const parts = [];
     if (r.best != null) parts.push(`노멀 최고 <b>${fmt(r.best)}</b>`);
@@ -1516,6 +1519,22 @@ function renderDodge(roomArg) {
 
   dodgeMode = dodgeGame.mode();
   load("/api/dodge/me").then(showBest, () => {});
+
+  // 맨 위 두 칸: 연습 종류(스킬샷 피하기 · 카이팅). 카이팅은 기록을 서버에 올리지 않아서 무빙 순위를 숨긴다
+  const paintPractice = () => {
+    const p = dodgeGame.practice();
+    view.querySelectorAll("[data-practice]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.practice === p)));
+    const link = view.querySelector("[data-board-link]"), mini = document.getElementById("dodge-mini");
+    if (link) link.style.display = p === "kite" ? "none" : "";
+    if (mini) mini.style.display = p === "kite" ? "none" : "";
+  };
+  view.querySelectorAll("[data-practice]").forEach(b => b.onclick = () => {
+    dodgeGame.setPractice(b.dataset.practice);
+    paintPractice();
+    const mine = known("/api/dodge/me");
+    if (mine) showBest(mine);
+  });
+  paintPractice();
   // 티어표를 아직 못 받았으면 받는 대로 내 챔피언(OP) 을 바꿔 끼운다
   if (!op) load("/api/tierlist").then(d => { if (dodgeGame && d.op) dodgeGame.setChamp(d.op.key); }, () => {});
 
